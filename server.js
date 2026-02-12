@@ -5,16 +5,22 @@ import "dotenv/config";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
+import { fileURLToPath } from "url"; // ✅ NUEVO
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
 
+// ✅ Render usa PORT dinámico
 const PORT = process.env.PORT || 4000;
 
-// ✅ Carpeta y archivos JSON
-const dataDir = path.resolve("data");
+// ✅ Para que "data/" siempre quede al lado de server.js (Windows + Render)
+const __filename = fileURLToPath(import.meta.url); // ✅ NUEVO
+const __dirname = path.dirname(__filename); // ✅ NUEVO
+
+// ✅ Carpeta y archivos JSON (ahora bien ubicados)
+const dataDir = path.join(__dirname, "data");
 
 const fileUsers = path.join(dataDir, "users.json");
 const fileVehiculos = path.join(dataDir, "vehiculos.json");
@@ -90,10 +96,12 @@ app.post("/api/auth/register", (req, res) => {
   const password = String(req.body?.password || "");
 
   if (!username) return res.status(400).json({ message: "username es obligatorio." });
-  if (username.length < 3) return res.status(400).json({ message: "El usuario debe tener mínimo 3 caracteres." });
+  if (username.length < 3)
+    return res.status(400).json({ message: "El usuario debe tener mínimo 3 caracteres." });
 
   if (!password) return res.status(400).json({ message: "password es obligatorio." });
-  if (password.length < 4) return res.status(400).json({ message: "La contraseña debe tener mínimo 4 caracteres." });
+  if (password.length < 4)
+    return res.status(400).json({ message: "La contraseña debe tener mínimo 4 caracteres." });
 
   const users = readJson(fileUsers);
   const arr = Array.isArray(users) ? users : [];
@@ -115,7 +123,6 @@ app.post("/api/auth/register", (req, res) => {
   arr.unshift(nuevo);
   writeJson(fileUsers, arr);
 
-  // ✅ devolvemos userId para que puedas loguearlo de una
   return res.status(201).json({ ok: true, userId: nuevo.id, username: nuevo.username });
 });
 
@@ -176,7 +183,6 @@ app.post("/api/vehiculos", requireUser, (req, res) => {
 
   const placaNorm = String(placa).trim().toUpperCase();
 
-  // ✅ placa única por usuario (no global)
   const existePlaca = arr.some(
     (v) => String(v.userId) === String(req.userId) && String(v.placa).toUpperCase() === placaNorm
   );
@@ -231,13 +237,11 @@ app.delete("/api/vehiculos/:id", requireUser, (req, res) => {
   const existe = vArr.some((v) => Number(v.id) === id && String(v.userId) === String(req.userId));
   if (!existe) return res.status(404).json({ message: "Vehículo no encontrado" });
 
-  // borrar vehículo del usuario
   const filtradoVehiculos = vArr.filter(
     (v) => !(Number(v.id) === id && String(v.userId) === String(req.userId))
   );
   writeJson(fileVehiculos, filtradoVehiculos);
 
-  // limpiar mantenimientos asociados del mismo usuario
   const mantenimientos = readJson(fileMantenimientos);
   const mArr = Array.isArray(mantenimientos) ? mantenimientos : [];
   writeJson(
@@ -245,7 +249,6 @@ app.delete("/api/vehiculos/:id", requireUser, (req, res) => {
     mArr.filter((m) => !(Number(m.vehiculoId) === id && String(m.userId) === String(req.userId)))
   );
 
-  // limpiar documentos asociados del mismo usuario
   const documentos = readJson(fileDocumentos);
   const dArr = Array.isArray(documentos) ? documentos : [];
   writeJson(
@@ -282,7 +285,6 @@ app.post("/api/mantenimientos", requireUser, (req, res) => {
   if (!tipo?.trim()) return res.status(400).json({ message: "El tipo es obligatorio." });
   if (!fecha?.trim()) return res.status(400).json({ message: "La fecha es obligatoria (YYYY-MM-DD)." });
 
-  // validar que el vehículo exista y sea del usuario
   const vehiculos = readJson(fileVehiculos);
   const vArr = Array.isArray(vehiculos) ? vehiculos : [];
   const existeVehiculo = vArr.some(
@@ -316,7 +318,6 @@ app.put("/api/mantenimientos/:id", requireUser, (req, res) => {
   const index = arr.findIndex((m) => Number(m.id) === id && String(m.userId) === String(req.userId));
   if (index === -1) return res.status(404).json({ message: "Mantenimiento no encontrado." });
 
-  // si cambian vehiculoId, validar que sea del usuario
   if (req.body?.vehiculoId) {
     const vehiculos = readJson(fileVehiculos);
     const vArr = Array.isArray(vehiculos) ? vehiculos : [];
@@ -328,7 +329,6 @@ app.put("/api/mantenimientos/:id", requireUser, (req, res) => {
 
   const actualizado = { ...arr[index], ...req.body, id, userId: req.userId };
 
-  // normalizar
   if ("vehiculoId" in actualizado) actualizado.vehiculoId = Number(actualizado.vehiculoId);
   if ("km" in actualizado) actualizado.km = actualizado.km === "" ? null : Number(actualizado.km);
   if ("costo" in actualizado) actualizado.costo = actualizado.costo === "" ? null : Number(actualizado.costo);
@@ -386,7 +386,6 @@ app.post("/api/documentos", requireUser, (req, res) => {
   if (!vehiculoId) return res.status(400).json({ message: "vehiculoId es obligatorio." });
   if (!tipo?.trim()) return res.status(400).json({ message: "El tipo es obligatorio." });
 
-  // validar vehículo (del usuario)
   const vehiculos = readJson(fileVehiculos);
   const vArr = Array.isArray(vehiculos) ? vehiculos : [];
   const existeVehiculo = vArr.some(
@@ -419,7 +418,6 @@ app.put("/api/documentos/:id", requireUser, (req, res) => {
   const index = arr.findIndex((d) => Number(d.id) === id && String(d.userId) === String(req.userId));
   if (index === -1) return res.status(404).json({ message: "Documento no encontrado." });
 
-  // si cambian vehiculoId, validar que sea del usuario
   if (req.body?.vehiculoId) {
     const vehiculos = readJson(fileVehiculos);
     const vArr = Array.isArray(vehiculos) ? vehiculos : [];
@@ -462,4 +460,8 @@ app.delete("/api/documentos/:id", requireUser, (req, res) => {
   return res.json({ message: "Documento eliminado ✅" });
 });
 
-app.listen(PORT, () => console.log(`✅ API corriendo en http://localhost:${PORT}`));
+// ✅ LISTEN (Render + Local) — esta es la línea que te faltaba “completa”
+app.listen(PORT, () => {
+  const url = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
+  console.log(`✅ API corriendo en ${url}`);
+});
